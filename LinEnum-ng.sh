@@ -1552,6 +1552,19 @@ if [ $found_dangerous -eq 0 ]; then
     echo -e "${GREEN}No other dangerous groups detected${NC}"
 fi
 
+echo -e "\n${YELLOW}[+] ${NC}Hidden group access via newgrp/sg (gshadow desync):"
+cur=$(id -Gn); found=0
+switch(){ command -v sg >/dev/null && timeout 3 sg "$1" -c 'id -Gn' </dev/null 2>/dev/null || printf 'id -Gn\n' | timeout 3 newgrp "$1" 2>/dev/null; }
+for g in sudo wheel admin docker lxd lxc disk adm shadow staff; do
+    echo "$cur" | tr ' ' '\n' | grep -qx "$g" && continue
+    grep -q "^$g:" /etc/group 2>/dev/null || continue
+    if switch "$g" | tr ' ' '\n' | grep -qx "$g"; then
+        found=1
+        echo -e "\033[1;31;103mGained '$g' with NO password!${NC} ${LMAGENTA}-> newgrp $g${NC}"
+    fi
+done
+[ "$found" = 0 ] && echo -e "${GREEN}None${NC}"
+
 # ============================================================================
 # SYSTEM CONFIGURATION FILES
 # ============================================================================
