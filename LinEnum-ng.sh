@@ -63,6 +63,8 @@ echo -e "\033[1;31;103mPrivilege Escalation Vector\033[0m"
 PASSWORD=""
 USERNAME=""
 HUNT_USERS=0
+CLOUD=0
+SSH_HUNT=0
 
 # Handle long options before getopts (getopts doesn't support them).
 # Recognized long options are consumed here; any remaining args are passed
@@ -91,6 +93,17 @@ for arg in "$@"; do
         echo -e "                   slow on large boxes, so it is OFF by default and only runs"
         echo -e "                   when this flag is supplied."
         echo -e ""
+        echo -e "    ${CYAN}--cloud${NC}        Sweep all of /home and /root for cloud credentials"
+        echo -e "                   (AWS keys, and so on). Without it, only the usual spots"
+        echo -e "                   like ~/.aws are checked."
+        echo -e ""
+        echo -e "    ${CYAN}--ssh${NC}          Sweep all of /home and /root for private keys by content,"
+        echo -e "                   catching keys stored under any filename. Without it, only"
+        echo -e "                   the standard key locations are checked."
+        echo -e ""
+        echo -e "    ${CYAN}--full${NC}         Turn on every slow check at once: --cloud, --ssh and"
+        echo -e "                   --hunt-users. Use when time is not a concern."
+        echo -e ""
         echo -e "    ${CYAN}-h, --help${NC}     Show this help message and exit."
         echo -e ""
         echo -e "${WHITE}Examples:${NC}"
@@ -113,10 +126,25 @@ for arg in "$@"; do
         echo -e "    ${CYAN}$0 --hunt-users${NC}"
         echo -e "    ${YELLOW}    Full run plus the (slower) login-shell user cross-reference hunt.${NC}"
         echo -e ""
+        echo -e "    ${CYAN}$0 --full${NC}"
+        echo -e "    ${YELLOW}    Everything, every slow sweep on. Best when you have time to spare.${NC}"
+        echo -e ""
             exit 0
             ;;
         --hunt-users)
             HUNT_USERS=1
+            ;;
+        --cloud)
+            CLOUD=1
+            ;;
+        --ssh)
+            SSH_HUNT=1
+            ;;
+        --full)
+            # one switch for every slow check, including ones added later
+            HUNT_USERS=1
+            CLOUD=1
+            SSH_HUNT=1
             ;;
         *)
             _args+=("$arg")
@@ -158,6 +186,14 @@ fi
 
 if [ "$HUNT_USERS" = "1" ]; then
     echo -e "${LMAGENTA}[*] --hunt-users enabled, will cross-reference login-shell users against config/web/app dirs (may be slow)${NC}"
+fi
+
+if [ "$CLOUD" = "1" ]; then
+    echo -e "${LMAGENTA}[*] --cloud enabled, will sweep /home and /root for cloud credentials (may be slow)${NC}"
+fi
+
+if [ "$SSH_HUNT" = "1" ]; then
+    echo -e "${LMAGENTA}[*] --ssh enabled, will sweep /home and /root for private keys by content (may be slow)${NC}"
 fi
 
 # ============================================================================
@@ -1253,17 +1289,36 @@ else
     echo -e "${GREEN}No .htpasswd files found${NC}"
 fi
 
-echo -e "\n${YELLOW}[+] ${NC}AWS credentials: ${CYAN}(may take some time)${NC}"
-aws_keys=$(grep -rlIi "${noise[@]}" "aws_secret_access_key\|aws_access_key_id" /home /root 2>/dev/null | head -10)
+if [ "$CLOUD" = "1" ]; then
+    echo -e "\n${YELLOW}[+] ${NC}Cloud credentials (full /home and /root sweep):"
+    cloud_scope=(/home /root)
+else
+    echo -e "\n${YELLOW}[+] ${NC}Cloud credentials (common locations):"
+    # The dotfiles where AWS/GCP/Azure tooling actually writes creds. A full
+    # sweep of /home and /root is behind --cloud since it reads every file.
+    cloud_scope=()
+    for d in /root /home/*; do
+        [ -d "$d" ] || continue
+        for sub in .aws .config/gcloud .azure .config .boto .s3cfg; do
+            [ -e "$d/$sub" ] && cloud_scope+=("$d/$sub")
+        done
+    done
+fi
+if [ "${#cloud_scope[@]}" -gt 0 ]; then
+    aws_keys=$(grep -rlIi "${noise[@]}" "aws_secret_access_key\|aws_access_key_id\|gcp_\|azure_\|client_secret" "${cloud_scope[@]}" 2>/dev/null | head -10)
+else
+    aws_keys=""
+fi
 if [ "$aws_keys" ]; then
-    echo -e "\033[1;31;103mPossible AWS credentials!\033[0m"
+    echo -e "\033[1;31;103mPossible cloud credentials!\033[0m"
 
     while read -r aws_file; do
         echo -e "${LRED}$aws_file${NC}"
     done <<< "$aws_keys"
 else
-    echo -e "${GREEN}No AWS credentials found${NC}"
+    echo -e "${GREEN}No cloud credentials found${NC}"
 fi
+[ "$CLOUD" != "1" ] && echo -e "${YELLOW}    Tip: re-run with ${CYAN}--cloud${YELLOW} to sweep all of /home and /root.${NC}"
 
 echo -e "\n${YELLOW}[+] ${NC}Git credentials:"
 git_creds=$(find / -name ".git-credentials" -type f 2>/dev/null)
@@ -1346,19 +1401,36 @@ else
     fi
 fi
 
-echo -e "\n${YELLOW}[+] ${NC}Private keys by content (readable):"
+if [ "$SSH_HUNT" = "1" ]; then
+    echo -e "\n${YELLOW}[+] ${NC}Private keys by content (full /home and /root sweep):"
+    key_scope=(/home /root)
+else
+    echo -e "\n${YELLOW}[+] ${NC}Private keys by content (common locations):"
+    # Standard key dirs only. --ssh widens this to every file under /home
+    # and /root, which catches keys parked under an unexpected name.
+    key_scope=()
+    for d in /root /home/*; do
+        [ -d "$d/.ssh" ] && key_scope+=("$d/.ssh")
+    done
+    [ -d /etc/ssh ] && key_scope+=(/etc/ssh)
+fi
 # Anchoring on the BEGIN line keeps out END markers and crypto library test
 # fixtures. [A-Z0-9 ]* rather than [A-Z0-9]+ so plain PKCS#8 headers, which
 # have no algorithm word at all, still match.
-keyhits=$(grep -rlIE "${noise[@]}" '^-{5}BEGIN [A-Z0-9 ]*PRIVATE KEY-{5}$' /home /root 2>/dev/null | head -10)
+if [ "${#key_scope[@]}" -gt 0 ]; then
+    keyhits=$(grep -rlIE "${noise[@]}" '^-{5}BEGIN [A-Z0-9 ]*PRIVATE KEY-{5}$' "${key_scope[@]}" 2>/dev/null | head -10)
+else
+    keyhits=""
+fi
 if [ -n "$keyhits" ]; then
     echo "$keyhits" | while read -r keyfile; do
         echo -e "${LRED}$keyfile${NC}"
         ls -lah "$keyfile" 2>/dev/null | sed 's/^/  /'
     done
 else
-    echo -e "${GREEN}No private keys found under /home or /root${NC}"
+    echo -e "${GREEN}No private keys found${NC}"
 fi
+[ "$SSH_HUNT" != "1" ] && echo -e "${YELLOW}    Tip: re-run with ${CYAN}--ssh${YELLOW} to sweep all of /home and /root.${NC}"
 
 echo -e "\n${YELLOW}[+] ${NC}Mail files:"
 ls -lah /var/mail 2>/dev/null
@@ -1858,9 +1930,9 @@ echo -e "${LMAGENTA}    • sudo -l as well${NC}"
 echo -e "${LMAGENTA}    • Verify kernel exploit${NC}"
 echo -e "${LMAGENTA}    • Suspicious directory? Recursively hunt for sensitive strings:${NC}"
 echo -e "${CYAN}        grep -RniE pass.word./id_rsa/secret/token/api_key/credential <path>${NC}"
-echo -e "${LMAGENTA}    • The key checks above cover /home and /root. Widen to the whole disk if${NC}"
-echo -e "${LMAGENTA}      they came up empty, keys turn up in /var/backups and /srv too. Slow,${NC}"
-echo -e "${LMAGENTA}      and -l keeps it to paths, never the key body:${NC}"
+echo -e "${LMAGENTA}    • --ssh and --cloud widen the key and cred checks to all of /home and${NC}"
+echo -e "${LMAGENTA}      /root, or --full for the lot. To go wider than that by hand, keys turn${NC}"
+echo -e "${LMAGENTA}      up in /var/backups and /srv too (-l keeps it to paths, never the key):${NC}"
 echo -e "${CYAN}        grep -rlIE '^-{5}BEGIN [A-Z0-9 ]*PRIVATE KEY-{5}\$' / --exclude-dir={proc,sys,dev,snap,run} 2>/dev/null${NC}"
 
 if [ -z "$PASSWORD" ]; then
@@ -1882,6 +1954,10 @@ fi
 
 if [ "$HUNT_USERS" != "1" ]; then
     echo -e "\n${YELLOW}[*] Tip: re-run with --hunt-users to cross-reference login-shell users against config/web/app dirs (slower, but turns up cred reuse).${NC}"
+fi
+
+if [ "$CLOUD" != "1" ] || [ "$SSH_HUNT" != "1" ] || [ "$HUNT_USERS" != "1" ]; then
+    echo -e "${YELLOW}[*] Tip: --full turns on every slow sweep at once (--cloud, --ssh, --hunt-users).${NC}"
 fi
 
 echo -e "\n${YELLOW}Scan completed at:${NC}"; date

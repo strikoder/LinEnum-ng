@@ -60,7 +60,8 @@ The output is clean, color-coded, and structured so you can triage top-to-bottom
 - **Password-aware sudo check** -- pass `-p` to test sudo with credentials non-interactively
 - **Username file hunt** -- pass `-u` to scan the entire filesystem for files related to a target user
 - **Password spray reminder** -- if you found a password during enumeration, the script reminds you to try it against all other users
-- **Private key hunt by content** -- matches the PEM `BEGIN` header under `/home` and `/root`, so keys stored under any filename get caught, plain PKCS#8 included; the summary hands you a ready-to-paste grep to widen it to the whole disk
+- **Private key hunt by content** -- matches the PEM `BEGIN` header so keys stored under any filename get caught, plain PKCS#8 included; scans the standard key dirs by default, `--ssh` widens it to all of `/home` and `/root`
+- **Cloud credential hunt** -- checks `~/.aws`, `~/.config/gcloud`, `.azure` and friends by default for AWS/GCP/Azure secrets, `--full` or `--cloud` widens it to a full sweep
 - **Office document sweep** -- one pass over the filesystem for Word, Excel, PowerPoint, PDF and OpenDocument files, grouped by type, with anything under `/home`, `/root`, `/tmp`, `/opt` or `/srv` flagged in red
 - **linPEAS-style color output** -- red for critical, yellow for interesting, green for clean
 
@@ -76,6 +77,9 @@ The output is clean, color-coded, and structured so you can triage top-to-bottom
 | ------------- | ----------------------------------------------------------------------------------------- |
 | `-p PASSWORD` | Supply a known password. Used for authenticated `sudo -l` and credential checks.          |
 | `-u USERNAME` | Target a username. Hunts files named after or containing that user across the filesystem. |
+| `--cloud`     | Sweep all of `/home` and `/root` for cloud credentials. Default only checks the usual spots like `~/.aws`. |
+| `--ssh`       | Sweep all of `/home` and `/root` for private keys by content, catching keys stored under any filename. |
+| `--full`      | Turn on every slow check at once: `--cloud`, `--ssh` and `--hunt-users`. |
 | `-h, --help`  | Show help and usage examples.                                                             |
 
 ### Examples
