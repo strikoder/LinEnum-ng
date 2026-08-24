@@ -967,14 +967,14 @@ echo -e "\n${YELLOW}[+] ${NC}SSH private keys:"
 for keytype in id_rsa id_ecdsa id_ed25519 id_dsa; do
     keys=$(find / -name "$keytype" -type f 2>/dev/null | head -10)
     if [ "$keys" ]; then
-        for key in $keys; do
+        while read -r key; do
             echo -e "${LRED}$key${NC}"
             ls -lah "$key" 2>/dev/null
             if [ -r "$key" ]; then
                 echo -e "\033[1;31;103mREADABLE! Can be exfiltrated\033[0m"
 
             fi
-        done
+        done <<< "$keys"
     fi
 done
 
@@ -1211,35 +1211,56 @@ echo -e "\n${LBLUE}╔═══════════════════�
 echo -e "${LBLUE}║ PASSWORD HUNTING                                          ║${NC}"
 echo -e "${LBLUE}╚═══════════════════════════════════════════════════════════╝${NC}"
 
+# Dependency and cache trees hold no credentials but account for most of the
+# files under a home dir, so every recursive grep below skips them. On a dev
+# box this is the difference between the checks finishing and them timing out.
+noise=(--exclude-dir=node_modules --exclude-dir=site-packages
+       --exclude-dir=dist-packages --exclude-dir=.git --exclude-dir=.cache
+       --exclude-dir=.venv --exclude-dir=venv --exclude-dir=.npm
+       --exclude-dir=.cargo --exclude-dir=.rustup --exclude-dir=.gradle
+       --exclude-dir=.m2 --exclude=LinEnum-ng.sh --exclude=linpeas.sh)
+
 echo -e "\n${YELLOW}[+] ${NC}Files with 'password' in name (first 20):"
-locate password 2>/dev/null | head -20 || find / -name "*password*" -type f 2>/dev/null | head -20
+# locate is quick when it is there, but plenty of targets have no plocate and
+# no index, so fall back to find when it turns up nothing.
+pwfiles=$(locate password 2>/dev/null | head -20)
+if [ -z "$pwfiles" ]; then
+    pwfiles=$(find / \( -path /proc -o -path /sys -o -path /snap \) -prune -o -type f -name "*password*" -print 2>/dev/null | head -20)
+fi
+if [ -n "$pwfiles" ]; then
+    echo "$pwfiles"
+else
+    echo -e "${GREEN}No files with 'password' in the name${NC}"
+fi
 
 echo -e "\n${YELLOW}[+] ${NC}Searching for passwords in common config files:"
-grep -ri -m 20 --exclude="LinEnum-ng.sh" --exclude="linpeas.sh" "password\|passwd\|pwd" /var/www /etc/*.conf /home/*/.ssh 2>/dev/null | grep -v "Binary"
+# -m is a per-file cap, so head is what actually bounds the output. Bare pwd
+# matches too much prose, only take it when it looks like an assignment.
+grep -riIE -m 5 "${noise[@]}" "password|passwd|pwd[[:space:]]*[=:]" /var/www /etc/*.conf /home/*/.ssh 2>/dev/null | head -20
 
 echo -e "\n${YELLOW}[+] ${NC}htpasswd files:"
 htpasswd_files=$(find / -name .htpasswd -type f 2>/dev/null)
 if [ "$htpasswd_files" ]; then
     echo -e "\033[1;31;103mhtpasswd files found!\033[0m"
 
-    for htfile in $htpasswd_files; do
+    while read -r htfile; do
         echo -e "${LRED}$htfile${NC}"
         if [ -r "$htfile" ]; then
             head -3 "$htfile" 2>/dev/null
         fi
-    done
+    done <<< "$htpasswd_files"
 else
     echo -e "${GREEN}No .htpasswd files found${NC}"
 fi
 
 echo -e "\n${YELLOW}[+] ${NC}AWS credentials: ${CYAN}(may take some time)${NC}"
-aws_keys=$(grep -rli --exclude="LinEnum-ng.sh" "aws_secret_access_key\|aws_access_key_id" /home /root 2>/dev/null | head -10)
+aws_keys=$(grep -rlIi "${noise[@]}" "aws_secret_access_key\|aws_access_key_id" /home /root 2>/dev/null | head -10)
 if [ "$aws_keys" ]; then
     echo -e "\033[1;31;103mPossible AWS credentials!\033[0m"
 
-    for aws_file in $aws_keys; do
+    while read -r aws_file; do
         echo -e "${LRED}$aws_file${NC}"
-    done
+    done <<< "$aws_keys"
 else
     echo -e "${GREEN}No AWS credentials found${NC}"
 fi
@@ -1249,18 +1270,18 @@ git_creds=$(find / -name ".git-credentials" -type f 2>/dev/null)
 if [ "$git_creds" ]; then
     echo -e "\033[1;31;103mGit credentials found!\033[0m"
 
-    for git_file in $git_creds; do
+    while read -r git_file; do
         echo -e "${LRED}$git_file${NC}"
         if [ -r "$git_file" ]; then
             cat "$git_file" 2>/dev/null
         fi
-    done
+    done <<< "$git_creds"
 else
     echo -e "${GREEN}No git credentials found${NC}"
 fi
 
 echo -e "\n${YELLOW}[+] ${NC}Database credentials in PHP:"
-find /var/www /opt -name "*.php" -type f 2>/dev/null -exec grep -l "mysql_connect\|mysqli\|PDO\|pg_connect" {} \; | head -5 | while read php; do
+find /var/www /opt -name "*.php" -type f -exec grep -l "mysql_connect\|mysqli\|PDO\|pg_connect" {} + 2>/dev/null | head -5 | while read php; do
     echo -e "${CYAN}$php${NC}"
     grep -i "password\|user" "$php" 2>/dev/null | head -3
 done
@@ -1282,7 +1303,7 @@ echo -e "\n${YELLOW}[+] ${NC}WordPress config credentials (wp-config.php):"
 wp_configs=$(find / -name "wp-config.php" -type f 2>/dev/null | head -10)
 if [ -n "$wp_configs" ]; then
     echo -e "\033[1;31;103mwp-config.php file(s) found!\033[0m"
-    for wpconf in $wp_configs; do
+    while read -r wpconf; do
         echo -e "${LRED}$wpconf${NC}"
         if [ -r "$wpconf" ]; then
             grep -E "DB_NAME|DB_USER|DB_PASSWORD|DB_HOST|table_prefix|AUTH_KEY|SECURE_AUTH_KEY" "$wpconf" 2>/dev/null | grep -v "^#" | while read line; do
@@ -1291,7 +1312,7 @@ if [ -n "$wp_configs" ]; then
         else
             echo -e "${YELLOW}  Not readable${NC}"
         fi
-    done
+    done <<< "$wp_configs"
 else
     echo -e "${GREEN}No wp-config.php found${NC}"
 fi
@@ -1325,10 +1346,19 @@ else
     fi
 fi
 
-echo -e "\n${YELLOW}[+] ${NC}Private SSH keys (readable):"
-grep -rl --exclude="LinEnum-ng.sh" "PRIVATE KEY-----" /home /root 2>/dev/null | head -10 | while read keyfile; do
-    echo -e "${LRED}$keyfile${NC}"
-done
+echo -e "\n${YELLOW}[+] ${NC}Private keys by content (readable):"
+# Anchoring on the BEGIN line keeps out END markers and crypto library test
+# fixtures. [A-Z0-9 ]* rather than [A-Z0-9]+ so plain PKCS#8 headers, which
+# have no algorithm word at all, still match.
+keyhits=$(grep -rlIE "${noise[@]}" '^-{5}BEGIN [A-Z0-9 ]*PRIVATE KEY-{5}$' /home /root 2>/dev/null | head -10)
+if [ -n "$keyhits" ]; then
+    echo "$keyhits" | while read -r keyfile; do
+        echo -e "${LRED}$keyfile${NC}"
+        ls -lah "$keyfile" 2>/dev/null | sed 's/^/  /'
+    done
+else
+    echo -e "${GREEN}No private keys found under /home or /root${NC}"
+fi
 
 echo -e "\n${YELLOW}[+] ${NC}Mail files:"
 ls -lah /var/mail 2>/dev/null
@@ -1828,10 +1858,10 @@ echo -e "${LMAGENTA}    • sudo -l as well${NC}"
 echo -e "${LMAGENTA}    • Verify kernel exploit${NC}"
 echo -e "${LMAGENTA}    • Suspicious directory? Recursively hunt for sensitive strings:${NC}"
 echo -e "${CYAN}        grep -RniE pass.word./id_rsa/secret/token/api_key/credential <path>${NC}"
-echo -e "${LMAGENTA}    • The SSH section above only matches keys by filename. A private key can${NC}"
-echo -e "${LMAGENTA}      sit under any name, so grep for the header instead. Slow, run it when${NC}"
-echo -e "${LMAGENTA}      the quick checks come up empty (-l prints paths only, never the key):${NC}"
-echo -e "${CYAN}        grep -rlIE '^-{5}BEGIN [A-Z0-9]+ PRIVATE KEY-{5}\$' / --exclude-dir={proc,sys,dev,snap,run} 2>/dev/null${NC}"
+echo -e "${LMAGENTA}    • The key checks above cover /home and /root. Widen to the whole disk if${NC}"
+echo -e "${LMAGENTA}      they came up empty, keys turn up in /var/backups and /srv too. Slow,${NC}"
+echo -e "${LMAGENTA}      and -l keeps it to paths, never the key body:${NC}"
+echo -e "${CYAN}        grep -rlIE '^-{5}BEGIN [A-Z0-9 ]*PRIVATE KEY-{5}\$' / --exclude-dir={proc,sys,dev,snap,run} 2>/dev/null${NC}"
 
 if [ -z "$PASSWORD" ]; then
     echo -e "\n\033[1;31;103m[!] You ran without -p. If you found a password during this scan, re-run with: $0 -p PASSWORD\033[0m"
