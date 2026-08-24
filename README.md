@@ -22,7 +22,7 @@ LinEnum is the classic. It works, it's simple, and it's been around forever. But
 | Container detection     | ⚠️ Docker only        | ✅ Docker, LXC, **Kubernetes** (with token/API checks)                  |
 | Sudo with password      | ⚠️ Interactive prompt | ✅ Pass via `-p` flag, non-interactive                                  |
 | Username hunting        | ❌                    | ✅ `-u` flag: finds files by name and content                           |
-| Group privesc           | ⚠️ Basic              | ✅ Docker, LXD, disk, adm, shadow, video — each with exploitation steps |
+| Group privesc           | ⚠️ Basic              | ✅ Docker, LXD, disk, adm, shadow, video (each with exploitation steps) |
 | Color output            | ❌                    | ✅ linPEAS-style color scheme                                           |
 | Password spray hint     | ❌                    | ✅ Reminds you to try found passwords against all users                 |
 
@@ -60,6 +60,8 @@ The output is clean, color-coded, and structured so you can triage top-to-bottom
 - **Password-aware sudo check** -- pass `-p` to test sudo with credentials non-interactively
 - **Username file hunt** -- pass `-u` to scan the entire filesystem for files related to a target user
 - **Password spray reminder** -- if you found a password during enumeration, the script reminds you to try it against all other users
+- **Private key hint** -- the SSH section matches keys by filename, so the summary hands you a ready-to-paste grep that finds them by content under any name
+- **Office document sweep** -- one pass over the filesystem for Word, Excel, PowerPoint, PDF and OpenDocument files, grouped by type, with anything under `/home`, `/root`, `/tmp`, `/opt` or `/srv` flagged in red
 - **linPEAS-style color output** -- red for critical, yellow for interesting, green for clean
 
 ---
@@ -111,11 +113,13 @@ The script runs top-to-bottom through these sections:
 11. Shell and Profile Files
 12. SSH Keys and Configuration
 13. Writable Locations
-14. Interesting Files and Password Hunting
-15. Container and Group Privilege Escalation (Docker, LXD, disk, adm, shadow)
-16. System Configuration Files
-17. Username Hunt (if `-u` supplied)
-18. **Final Summary and Reminders**
+14. Interesting Files
+15. Document and Office Files (Word, Excel, PowerPoint, PDF, OpenDocument)
+16. Password Hunting
+17. Container and Group Privilege Escalation (Docker, LXD, disk, adm, shadow)
+18. System Configuration Files
+19. Username Hunt (if `-u` supplied)
+20. **Final Summary and Reminders**
 
 ---
 
@@ -123,8 +127,8 @@ The script runs top-to-bottom through these sections:
 
 | Color                             | Meaning                                                            |
 | --------------------------------- | ------------------------------------------------------------------ |
-| **Red text on yellow background** | Confirmed vulnerability or critical misconfiguration — act on this |
-| **Bright red**                    | Notable finding — group membership, sensitive file, writable path  |
+| **Red text on yellow background** | Confirmed vulnerability or critical misconfiguration, act on this |
+| **Bright red**                    | Notable finding: group membership, sensitive file, writable path  |
 | 🟡 Yellow                         | Section headers and informational prompts                          |
 | 🟢 Green                          | Clean / not vulnerable / check passed                              |
 | 🔵 Cyan                           | Raw command output and data values                                 |
@@ -169,6 +173,7 @@ The single quotes around `'EOF'` are important. They prevent the shell from tryi
 | Non-interactive `-p` flag       | ⚠️      | ✅                    | ✅         |
 | Username filesystem hunt        | ❌      | ❌                    | ✅         |
 | Password spray reminder & hints | ❌      | ❌                    | ✅         |
+| Office document sweep           | ❌      | ✅                    | ✅         |
 | Color output                    | ❌      | ✅                    | ✅         |
 | Version stability               | ✅      | ⚠️ Changes frequently | ✅         |
 | OSCP-scoped, no noise           | ✅      | ⚠️ Very verbose       | ✅         |

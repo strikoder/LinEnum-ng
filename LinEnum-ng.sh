@@ -72,7 +72,7 @@ for arg in "$@"; do
     case "$arg" in
         --help|-h)
         echo -e "${LBLUE}╔═══════════════════════════════════════════════════════════╗${NC}"
-        echo -e "${LBLUE}║ LinEnum-ng — Usage & Help                                 ║${NC}"
+        echo -e "${LBLUE}║ LinEnum-ng - Usage & Help                                 ║${NC}"
         echo -e "${LBLUE}╚═══════════════════════════════════════════════════════════╝${NC}"
         echo -e ""
         echo -e "${WHITE}Usage:${NC}"
@@ -147,17 +147,17 @@ while getopts ":p:u:" opt; do
 done
 
 if [ -n "$PASSWORD" ]; then
-    echo -e "\n${LMAGENTA}[*] Password provided via -p — will use for sudo -l check${NC}"
+    echo -e "\n${LMAGENTA}[*] Password provided via -p, will use for sudo -l check${NC}"
 else
     echo -e "\n${YELLOW}[*] No password provided. Tip: run with -p '<password>' to also check sudo with credentials.${NC}"
 fi
 
 if [ -n "$USERNAME" ]; then
-    echo -e "${LMAGENTA}[*] Username target: ${WHITE}$USERNAME${NC}${LMAGENTA} — will hunt files by name and content${NC}"
+    echo -e "${LMAGENTA}[*] Username target: ${WHITE}$USERNAME${NC}${LMAGENTA}, will hunt files by name and content${NC}"
 fi
 
 if [ "$HUNT_USERS" = "1" ]; then
-    echo -e "${LMAGENTA}[*] --hunt-users enabled — will cross-reference login-shell users against config/web/app dirs (may be slow)${NC}"
+    echo -e "${LMAGENTA}[*] --hunt-users enabled, will cross-reference login-shell users against config/web/app dirs (may be slow)${NC}"
 fi
 
 # ============================================================================
@@ -496,7 +496,7 @@ if [ -n "$PASSWORD" ]; then
         echo -e "${GREEN}sudo -l failed with provided password (wrong password or sudo not configured)${NC}"
     fi
 else
-    echo -e "${YELLOW}Skipped — no password provided (-p)${NC}"
+    echo -e "${YELLOW}Skipped, no password provided (-p)${NC}"
 fi
 
 # ============================================================================
@@ -1034,7 +1034,7 @@ done
 
 # ---- Readable sensitive files (dotfiles + world-readable configs) ----
 # Grouped with the writable checks above: these are permission-based finds for
-# files the current user can READ but probably shouldn't — they frequently leak
+# files the current user can READ but probably shouldn't. They frequently leak
 # credentials, keys, or history that lead straight to privilege escalation.
 echo -e "\n${YELLOW}[+] ${NC}Readable dot-config files in home directories:"
 
@@ -1075,7 +1075,7 @@ for homedir in /home/* /root; do
                         done
                         ;;
                     *history)
-                        echo -e "${YELLOW}  ^^^ History file — check for passwords typed in commands:${NC}"
+                        echo -e "${YELLOW}  ^^^ History file, check for passwords typed in commands:${NC}"
                         grep -iE "pass|secret|token|curl.*-u|mysql.*-p|sshpass" "$target" 2>/dev/null | tail -5 | while read line; do
                             echo -e "${CYAN}    $line${NC}"
                         done
@@ -1161,6 +1161,48 @@ echo -e "\n${YELLOW}[+] ${NC}Python scripts (first 30):"
 find / \( -path /usr/src -o -path /usr/share -o -path /etc/init.d -o -path /usr/lib -o -path /snap -o -path /usr/local/lib \) -prune -o -type f -name "*.py" 2>/dev/null | head -30 | while read script; do
     echo -e "$script"
 done
+
+# ============================================================================
+# DOCUMENT & OFFICE FILES
+# ============================================================================
+echo -e "\n${LBLUE}╔═══════════════════════════════════════════════════════════╗${NC}"
+echo -e "${LBLUE}║ DOCUMENT & OFFICE FILES                                   ║${NC}"
+echo -e "${LBLUE}╚═══════════════════════════════════════════════════════════╝${NC}"
+
+# Walk / once and cache the result, then split it per extension. Running a
+# separate find for every extension was scanning the whole tree a dozen times.
+docfiles=$(find / \( -path /proc -o -path /sys -o -path /snap \) -prune -o -type f \
+    \( -name "*.doc*" -o -name "*.xls*" -o -name "*.xlt*" -o -name "*.pp*" \
+    -o -name "*.pot*" -o -name "*.pdf" -o -name "*.od*" \) -print 2>/dev/null \
+    | grep -v "lib\|fonts\|share\|core")
+
+echo -e "\n${YELLOW}[+] ${NC}Office and document files:"
+if [ -z "$docfiles" ]; then
+    echo -e "${GREEN}None found${NC}"
+else
+    echo -e "${YELLOW}    Red means it sits in user territory (/home, /root, /tmp, /opt, /srv), read those first.${NC}"
+    # The find globs above are deliberately loose so nothing gets missed, which
+    # also drags in junk like .dockerignore and options.pptp. Filter the cached
+    # list down to real extensions here instead of tightening the find.
+    for group in "word:doc|docx|docm" \
+                 "excel:xls|xlsx|xlsm|xlt|xltx|xltm" \
+                 "powerpoint:ppt|pptx|pptm|pps|ppsx|pot|potx|potm" \
+                 "pdf:pdf" \
+                 "opendocument:odt|ods|odp|odg|odf|odb"; do
+        label="${group%%:*}"
+        hits=$(echo "$docfiles" | grep -iE "\.(${group#*:})$")
+        [ -z "$hits" ] && continue
+        echo -e "\n${WHITE}  $label${NC}"
+        echo "$hits" | head -15 | while read -r doc; do
+            case "$doc" in
+                /home/*|/root/*|/tmp/*|/opt/*|/srv/*) echo -e "${LRED}    $doc${NC}" ;;
+                *) echo -e "${CYAN}    $doc${NC}" ;;
+            esac
+        done
+        count=$(echo "$hits" | wc -l)
+        [ "$count" -gt 15 ] && echo -e "${YELLOW}    ... and $((count - 15)) more${NC}"
+    done
+fi
 
 # ============================================================================
 # PASSWORD HUNTING
@@ -1272,7 +1314,7 @@ if [ -z "$api_hits" ]; then
 else
     line_count=$(echo "$api_hits" | wc -l)
     if [ "$line_count" -gt 6 ]; then
-        echo -e "${YELLOW}Many results ($line_count lines) — showing first 6, investigate manually:${NC}"
+        echo -e "${YELLOW}Many results ($line_count lines), showing first 6, investigate manually:${NC}"
         echo "$api_hits" | head -6 | while read line; do
             echo -e "${CYAN}$line${NC}"
         done
@@ -1786,6 +1828,10 @@ echo -e "${LMAGENTA}    • sudo -l as well${NC}"
 echo -e "${LMAGENTA}    • Verify kernel exploit${NC}"
 echo -e "${LMAGENTA}    • Suspicious directory? Recursively hunt for sensitive strings:${NC}"
 echo -e "${CYAN}        grep -RniE pass.word./id_rsa/secret/token/api_key/credential <path>${NC}"
+echo -e "${LMAGENTA}    • The SSH section above only matches keys by filename. A private key can${NC}"
+echo -e "${LMAGENTA}      sit under any name, so grep for the header instead. Slow, run it when${NC}"
+echo -e "${LMAGENTA}      the quick checks come up empty (-l prints paths only, never the key):${NC}"
+echo -e "${CYAN}        grep -rlIE '^-{5}BEGIN [A-Z0-9]+ PRIVATE KEY-{5}\$' / --exclude-dir={proc,sys,dev,snap,run} 2>/dev/null${NC}"
 
 if [ -z "$PASSWORD" ]; then
     echo -e "\n\033[1;31;103m[!] You ran without -p. If you found a password during this scan, re-run with: $0 -p PASSWORD\033[0m"
